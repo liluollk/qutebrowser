@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 from qutebrowser.config import configdata
 from qutebrowser.misc import objects
+from qutebrowser.utils import objreg
 from qutebrowser.browser.webengine import notification
 
 
@@ -279,3 +280,49 @@ class TestDBus:
 
         assert isinstance(dbus_presenter._adapter, FakeNotificationAdapter)
         assert dbus_presenter._adapter.presented == [fake_notification]
+
+
+class FakeWindow:
+    """Stand-in for a MainWindow recording that it was raised."""
+
+    def __init__(self, win_id: int) -> None:
+        self.win_id = win_id
+        self.raised = False
+
+
+def test_focus_matching_tab_raises_window(monkeypatch, fake_notification, qtbot):
+    """Clicking a notification raises the window of the matched tab."""
+    presenter = notification.NotificationBridgePresenter.__new__(
+        notification.NotificationBridgePresenter,
+    )
+    presenter._active_notifications = {1: fake_notification}
+
+    windows = {0: FakeWindow(0)}
+    monkeypatch.setattr(objreg, "window_registry", {0: None})
+    fake_tab = type("Tab", (), {"url": lambda self: QUrl("https://example.org/page")})()
+    fake_tabbedbrowser = type(
+        "FakeTabbedBrowser",
+        (),
+        {
+            "widgets": lambda self: [fake_tab],
+            "widget": type("Widget", (), {
+                "setCurrentIndex": lambda self, idx: None,
+            })(),
+        },
+    )()
+
+    def fake_get(name, window=None, scope="global", default=None):
+        if name == "main-window":
+            return windows[window]
+        return fake_tabbedbrowser
+
+    monkeypatch.setattr(objreg, "get", fake_get)
+
+    raised: list[FakeWindow] = []
+    monkeypatch.setattr(
+        "qutebrowser.mainwindow.mainwindow.raise_window",
+        lambda window: raised.append(window),
+    )
+
+    presenter._focus_first_matching_tab(fake_notification)
+    assert raised == [windows[0]]

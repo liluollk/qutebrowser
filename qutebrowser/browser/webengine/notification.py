@@ -365,8 +365,21 @@ class NotificationBridgePresenter(QObject):
             for idx, tab in enumerate(tabbedbrowser.widgets()):
                 if tab.url().matches(notification.origin(), QUrl.UrlFormattingOption.RemovePath):
                     tabbedbrowser.widget.setCurrentIndex(idx)
+                    self._raise_matching_window(win_id)
                     return
         log.misc.debug(f"No matching tab found for {notification.origin()}")
+
+    @staticmethod
+    def _raise_matching_window(win_id: int | str) -> None:
+        """Bring the window owning the matched tab to the foreground.
+
+        Clicking a notification should focus the browser window, not only
+        switch the tab inside an already-focused window.
+        """
+        window = objreg.get("main-window", window=win_id, scope="window", default=None)
+        if window is not None:
+            from qutebrowser.mainwindow import mainwindow
+            mainwindow.raise_window(window)
 
     def _drop_adapter(self) -> None:
         """Drop the currently active adapter (if any).
